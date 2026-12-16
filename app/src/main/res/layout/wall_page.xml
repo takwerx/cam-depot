@@ -2,7 +2,12 @@
 <!-- The wall page. Swapped in where the settings page goes, following the same
      shape: a Back button, a title, then the content. Living inside the drop-down
      Cam Depot already holds is the point - ATAK's right side takes one drop-down
-     at a time, and not handing that slot off is what keeps this simple. -->
+     at a time, and not handing that slot off is what keeps this simple.
+
+     The header is one row, not three. A wall is the picture; every line of chrome
+     above it is a tile the operator does not get. Back, the title and the refresh
+     note share a single row, and the pane's own status and map key are hidden
+     while this page is up because they describe the list, not the wall. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -13,34 +18,50 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginTop="6dp">
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="2dp">
 
         <Button
             android:id="@+id/btn_wall_back"
             style="@style/TakwerxButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="90dp"
+            android:minWidth="72dp"
+            android:minHeight="0dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:text="@string/back" />
 
         <TextView
-            android:layout_width="0dp"
-            android:layout_weight="1"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="12dp"
-            android:textSize="17sp"
+            android:layout_marginLeft="10dp"
+            android:textSize="15sp"
             android:textStyle="bold"
             android:textColor="@color/white"
             android:text="@string/wall" />
-    </LinearLayout>
 
-    <TextView
-        android:id="@+id/wall_subtitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:textSize="11sp"
-        android:paddingTop="2dp"
-        android:paddingBottom="4dp" />
+        <TextView
+            android:id="@+id/wall_subtitle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="10dp"
+            android:gravity="right|center_vertical"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_wall_wide"
+            style="@style/TakwerxButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:minWidth="72dp"
+            android:minHeight="0dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="@string/wall_expand" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/wall_empty"

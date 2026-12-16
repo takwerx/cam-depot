@@ -18,6 +18,7 @@ import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.widget.Button;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -69,8 +70,13 @@ public final class WallView {
     /** Default seconds between refreshes of any one tile. */
     private static final long DEFAULT_PERIOD_MS = 30_000;
 
-    /** Below this smallest-width the grid is 2 columns, at or above it 3. */
-    private static final int THREE_COLUMN_DP = 600;
+    /** Never more than this many across, however wide the pane gets. Past four
+     *  a still is too small to read a lane from, which is the only reason to
+     *  look at one. */
+    private static final int MAX_COLUMNS = 4;
+
+    /** Never shrink a tile below this, even if that means the grid scrolls. */
+    private static final int MIN_TILE_W_DP = 150;
 
     /** A tile is stale, and says so, once its picture is older than this. */
     private static final long STALE_AFTER_MS = 150_000;
@@ -94,6 +100,9 @@ public final class WallView {
     public interface Host {
         /** Operator tapped a tile: show that camera the usual way. */
         void onTileTapped(Camera c);
+
+        /** Operator asked for the whole screen, or for the map back. */
+        void onWideToggled(boolean wide);
     }
 
     private final Context pluginContext;
@@ -112,7 +121,16 @@ public final class WallView {
 
     private boolean open;
     private long periodMs = DEFAULT_PERIOD_MS;
-    private final int columns;
+
+    /** Columns in use right now. Recomputed from the pane's real width, never
+     *  from the device: the same pane is half the screen or all of it. */
+    private int columns = 2;
+    /** Last measured grid box, so a rebuild can lay out without waiting for a pass. */
+    private int gridW, gridH;
+    private final float density;
+    private final Button wideButton;
+    /** True while the pane has been widened to the whole screen. */
+    private boolean wide;
 
     public WallView(Context pluginContext, Context uiContext, CameraStore store,
             Favorites favorites, Host host) {
@@ -130,17 +148,25 @@ public final class WallView {
         this.subtitle = page.findViewById(
                 R.id.wall_subtitle);
 
-        // Decided once from the device, not re-measured per layout pass: a wall
-        // that reflows while the operator is reading it is worse than one that
-        // picks a sensible width and holds it.
-        final int widthDp = uiContext.getResources()
-                .getConfiguration().smallestScreenWidthDp;
-        this.columns = widthDp >= THREE_COLUMN_DP ? 3 : 2;
-        this.grid.setColumnCount(columns);
+        this.density = uiContext.getResources().getDisplayMetrics().density;
 
-        // Room for a full grid plus a couple, so a tile is never evicted while it
-        // is still on screen -- that would flash it back to blank on every refresh.
-        this.fetcher = new StillFetcher(columns * columns + 3);
+        // Width is a property of the Pane, which this view does not own, so the
+        // button only reports the operator's wish and lets the plugin rebuild.
+        this.wideButton = page.findViewById(R.id.btn_wall_wide);
+        this.wideButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                wide = !wide;
+                wideButton.setText(wide
+                        ? R.string.wall_collapse : R.string.wall_expand);
+                host.onWideToggled(wide);
+            }
+        });
+
+        // Room for the largest grid plus a couple, so a tile is never evicted
+        // while it is still on screen -- that would flash it back to blank on
+        // every refresh.
+        this.fetcher = new StillFetcher(MAX_COLUMNS * MAX_COLUMNS + 3);
 
         // The column width is only known once the grid has been measured, and it
         // changes when the operator drags the pane edge, so size the pictures from
@@ -149,28 +175,96 @@ public final class WallView {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int b,
                     int ol, int ot, int or, int ob) {
-                if (r - l != or - ol)
-                    applyTileHeight(r - l);
+                final View box = (View) grid.getParent();
+                final int w = r - l;
+                final int h = box != null ? box.getHeight() : b - t;
+                if (w == gridW && h == gridH)
+                    return;
+                gridW = w;
+                gridH = h;
+                if (!open || tiles.isEmpty())
+                    return;
+                // Not inline: adding children during a layout pass leaves them
+                // unmeasured, and the grid's own bounds do not change, so no
+                // second pass ever comes and the wall stays blank. Rebuild once
+                // this pass has finished instead.
+                grid.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (open)
+                            rebuild();
+                    }
+                });
             }
         });
     }
 
     /**
-     * Give every tile picture a height that matches its real width.
+     * Pick the column count that makes the tiles as large as possible while the
+     * whole wall still fits without scrolling.
      *
-     * <p>Setting the height instead of using adjustViewBounds keeps the cells a
-     * uniform size whatever each agency happens to serve, so the grid does not
-     * jitter as frames with different native shapes arrive.
+     * <p>Fewer columns means bigger tiles, so walk up from one and stop at the
+     * first count whose rows fit the box. If none fit the wall scrolls, and the
+     * right answer is then the count that keeps tiles above a legible floor.
+     *
+     * <p>This is measured from the grid, not from the device. The previous rule
+     * read {@code smallestScreenWidthDp} once in the constructor, which is a
+     * property of the handset and not of the pane -- so a pane widened to the
+     * full screen still drew two columns and two enormous tiles.
      */
-    private void applyTileHeight(int gridWidthPx) {
-        if (gridWidthPx <= 0)
-            return;
-        final int cell = gridWidthPx / columns - (TILE_MARGIN_PX * 2);
-        if (cell <= 0)
-            return;
-        final int h = cell * TILE_ASPECT_H / TILE_ASPECT_W;
-        for (int i = 0; i < tiles.size(); i++)
-            tiles.get(i).setImageHeight(h);
+    private int chooseColumns(int w, int h, int n) {
+        if (n <= 0 || w <= 0)
+            return 1;
+        final int max = Math.min(n, MAX_COLUMNS);
+        final int floor = (int) (MIN_TILE_W_DP * density);
+        int best = max;
+        for (int c = 1; c <= max; c++) {
+            final int cell = w / c;
+            if (cell < floor) {
+                // Too narrow to read; the previous count was the last usable one.
+                best = Math.max(1, c - 1);
+                break;
+            }
+            best = c;
+            final int rows = (n + c - 1) / c;
+            if (h <= 0 || rows * (cell * TILE_ASPECT_H / TILE_ASPECT_W) <= h)
+                break;
+        }
+        return best;
+    }
+
+    /**
+     * Place one tile and size its picture.
+     *
+     * <p>A short last row spans the leftover columns rather than leaving holes:
+     * three favourites on a two-wide grid is two across and one full width, not
+     * two and a gap. The row height stays the same as every other row, so a
+     * spanning tile shows more of the scene rather than becoming a billboard --
+     * centerCrop does the rest.
+     *
+     * <p>Spans need a common base, so the grid is built with
+     * {@code columns * lastRowCount} columns and each tile claims its share.
+     */
+    private GridLayout.LayoutParams cell(int index, int n, int base, int rowH) {
+        final int full = n / columns;            // rows that are completely filled
+        final int rem = n % columns;             // tiles in the short last row
+        final int row, col, span;
+        if (rem == 0 || index < full * columns) {
+            row = index / columns;
+            span = base / columns;
+            col = (index % columns) * span;
+        } else {
+            row = full;
+            span = base / rem;
+            col = (index - full * columns) * span;
+        }
+        final GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
+                GridLayout.spec(row), GridLayout.spec(col, span, span));
+        lp.width = 0;
+        lp.height = rowH;
+        lp.setMargins(TILE_MARGIN_PX, TILE_MARGIN_PX,
+                TILE_MARGIN_PX, TILE_MARGIN_PX);
+        return lp;
     }
 
     public View page() {
@@ -233,17 +327,32 @@ public final class WallView {
                 chosen.size(), periodMs / 1000));
 
         final int n = chosen.size();
+
+        // Width first, then how many rows that implies, then one row height for
+        // the lot. Sizing every picture here rather than in the layout is what
+        // lets the wall reflow when the pane changes width.
+        columns = chooseColumns(gridW, gridH, n);
+        final int rem = n % columns;
+        final int base = columns * (rem == 0 ? 1 : rem);
+        grid.setColumnCount(base);
+
+        // The first rebuild runs before the grid has ever been measured, so fall
+        // back to a legible tile rather than WRAP_CONTENT: the tile's picture is
+        // match_parent, which collapses to nothing inside a wrap_content cell and
+        // leaves the operator a blank wall. The layout listener corrects this as
+        // soon as a real width exists.
+        final int cellW = gridW > 0
+                ? gridW / columns
+                : (int) (MIN_TILE_W_DP * density);
+        final int rowH = (cellW - TILE_MARGIN_PX * 2)
+                * TILE_ASPECT_H / TILE_ASPECT_W;
+
         for (int i = 0; i < n; i++) {
             final Camera c = chosen.get(i);
             final View v = PluginLayoutInflater.inflate(pluginContext,
                     R.layout.wall_tile, null);
 
-            final GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
-                    GridLayout.spec(i / columns),
-                    GridLayout.spec(i % columns, 1f));
-            lp.width = 0;
-            lp.setMargins(3, 3, 3, 3);
-            v.setLayoutParams(lp);
+            v.setLayoutParams(cell(i, n, base, rowH));
 
             final Tile t = new Tile(c, v);
             tiles.add(t);
@@ -254,10 +363,6 @@ public final class WallView {
             // one burst every time the clock comes round.
             t.start((periodMs / n) * i);
         }
-
-        // A rebuild replaces every tile, so re-apply the height the grid already
-        // knows rather than waiting for a layout pass that may not change width.
-        applyTileHeight(grid.getWidth());
     }
 
     /**
@@ -326,15 +431,6 @@ public final class WallView {
             final Bitmap warm = fetcher.cached(c.id);
             if (warm != null)
                 image.setImageBitmap(warm);
-        }
-
-        /** Resize this cell's picture; a no-op if nothing changed. */
-        void setImageHeight(int px) {
-            final android.view.ViewGroup.LayoutParams lp = image.getLayoutParams();
-            if (lp == null || lp.height == px)
-                return;
-            lp.height = px;
-            image.setLayoutParams(lp);
         }
 
         void start(long initialDelayMs) {
