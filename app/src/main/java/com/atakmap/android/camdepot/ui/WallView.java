@@ -236,31 +236,18 @@ public final class WallView {
     /**
      * Place one tile and size its picture.
      *
-     * <p>A short last row spans the leftover columns rather than leaving holes:
-     * three favourites on a two-wide grid is two across and one full width, not
-     * two and a gap. The row height stays the same as every other row, so a
-     * spanning tile shows more of the scene rather than becoming a billboard --
-     * centerCrop does the rest.
-     *
-     * <p>Spans need a common base, so the grid is built with
-     * {@code columns * lastRowCount} columns and each tile claims its share.
+     * <p>Every cell is the same size and holds the camera's own 16:9, so a short
+     * last row leaves a gap rather than stretching to fill it. Widening those
+     * tiles without making them taller was the obvious-looking trick and it is
+     * wrong: the picture keeps its shape, so centerCrop answers a cell twice as
+     * wide by throwing away half the height. A gap costs nothing; a cropped
+     * camera costs the operator the top and bottom of the scene.
      */
-    private GridLayout.LayoutParams cell(int index, int n, int base, int rowH) {
-        final int full = n / columns;            // rows that are completely filled
-        final int rem = n % columns;             // tiles in the short last row
-        final int row, col, span;
-        if (rem == 0 || index < full * columns) {
-            row = index / columns;
-            span = base / columns;
-            col = (index % columns) * span;
-        } else {
-            row = full;
-            span = base / rem;
-            col = (index - full * columns) * span;
-        }
+    private GridLayout.LayoutParams cell(int index, int cellW, int rowH) {
         final GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
-                GridLayout.spec(row), GridLayout.spec(col, span, span));
-        lp.width = 0;
+                GridLayout.spec(index / columns),
+                GridLayout.spec(index % columns));
+        lp.width = cellW - TILE_MARGIN_PX * 2;
         lp.height = rowH;
         lp.setMargins(TILE_MARGIN_PX, TILE_MARGIN_PX,
                 TILE_MARGIN_PX, TILE_MARGIN_PX);
@@ -332,9 +319,7 @@ public final class WallView {
         // the lot. Sizing every picture here rather than in the layout is what
         // lets the wall reflow when the pane changes width.
         columns = chooseColumns(gridW, gridH, n);
-        final int rem = n % columns;
-        final int base = columns * (rem == 0 ? 1 : rem);
-        grid.setColumnCount(base);
+        grid.setColumnCount(columns);
 
         // The first rebuild runs before the grid has ever been measured, so fall
         // back to a legible tile rather than WRAP_CONTENT: the tile's picture is
@@ -352,7 +337,7 @@ public final class WallView {
             final View v = PluginLayoutInflater.inflate(pluginContext,
                     R.layout.wall_tile, null);
 
-            v.setLayoutParams(cell(i, n, base, rowH));
+            v.setLayoutParams(cell(i, cellW, rowH));
 
             final Tile t = new Tile(c, v);
             tiles.add(t);
