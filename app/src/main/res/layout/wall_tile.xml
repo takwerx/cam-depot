@@ -13,6 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="110dp"
         android:scaleType="centerCrop"
+        android:adjustViewBounds="false"
         android:contentDescription="@string/wall_tile_desc" />
 
     <TextView

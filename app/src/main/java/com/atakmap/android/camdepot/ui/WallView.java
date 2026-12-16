@@ -65,6 +65,22 @@ public final class WallView {
     /** A tile is stale, and says so, once its picture is older than this. */
     private static final long STALE_AFTER_MS = 150_000;
 
+    /**
+     * Tile picture shape, width : height.
+     *
+     * <p>The height is driven off the measured column width rather than fixed in
+     * the layout. A fixed height squashes the picture to whatever ratio happens to
+     * fall out of the pane width -- on a 1200px pane at two columns that came out
+     * 2.14:1 against a 4:3 source, throwing away a third of every frame. Agency
+     * stills are 4:3 or 16:9; 16:9 is the compromise that keeps the roadway and
+     * still fits two rows in a side pane.
+     */
+    private static final int TILE_ASPECT_W = 16;
+    private static final int TILE_ASPECT_H = 9;
+
+    /** Per-tile margin, matched to the LayoutParams below. */
+    private static final int TILE_MARGIN_PX = 3;
+
     public interface Host {
         /** Operator tapped a tile: show that camera the usual way. */
         void onTileTapped(Camera c);
@@ -115,6 +131,36 @@ public final class WallView {
         // Room for a full grid plus a couple, so a tile is never evicted while it
         // is still on screen -- that would flash it back to blank on every refresh.
         this.fetcher = new StillFetcher(columns * columns + 3);
+
+        // The column width is only known once the grid has been measured, and it
+        // changes when the operator drags the pane edge, so size the pictures from
+        // the real width every layout pass instead of guessing in the XML.
+        this.grid.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                    int ol, int ot, int or, int ob) {
+                if (r - l != or - ol)
+                    applyTileHeight(r - l);
+            }
+        });
+    }
+
+    /**
+     * Give every tile picture a height that matches its real width.
+     *
+     * <p>Setting the height instead of using adjustViewBounds keeps the cells a
+     * uniform size whatever each agency happens to serve, so the grid does not
+     * jitter as frames with different native shapes arrive.
+     */
+    private void applyTileHeight(int gridWidthPx) {
+        if (gridWidthPx <= 0)
+            return;
+        final int cell = gridWidthPx / columns - (TILE_MARGIN_PX * 2);
+        if (cell <= 0)
+            return;
+        final int h = cell * TILE_ASPECT_H / TILE_ASPECT_W;
+        for (int i = 0; i < tiles.size(); i++)
+            tiles.get(i).setImageHeight(h);
     }
 
     public View page() {
@@ -198,6 +244,10 @@ public final class WallView {
             // one burst every time the clock comes round.
             t.start((periodMs / n) * i);
         }
+
+        // A rebuild replaces every tile, so re-apply the height the grid already
+        // knows rather than waiting for a layout pass that may not change width.
+        applyTileHeight(grid.getWidth());
     }
 
     /**
@@ -266,6 +316,15 @@ public final class WallView {
             final Bitmap warm = fetcher.cached(c.id);
             if (warm != null)
                 image.setImageBitmap(warm);
+        }
+
+        /** Resize this cell's picture; a no-op if nothing changed. */
+        void setImageHeight(int px) {
+            final android.view.ViewGroup.LayoutParams lp = image.getLayoutParams();
+            if (lp == null || lp.height == px)
+                return;
+            lp.height = px;
+            image.setLayoutParams(lp);
         }
 
         void start(long initialDelayMs) {
