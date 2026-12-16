@@ -25,4 +25,15 @@
     <string name="back">Back</string>
     <string name="settings">Settings</string>
     <string name="show_settings">Show settings</string>
+
+    <!-- Wall -->
+    <string name="wall">Wall</string>
+    <string name="show_wall">Show the favorites wall</string>
+    <string name="wall_empty">No favorites yet. Star a camera in the list and it will appear here.</string>
+    <string name="wall_subtitle_empty">Nothing on the wall</string>
+    <string name="wall_subtitle">%1$d cameras, refreshing every %2$d s</string>
+    <string name="wall_tile_desc">Camera picture</string>
+    <string name="wall_offline">offline</string>
+    <string name="wall_no_picture">no picture</string>
+    <string name="wall_stale">%1$d min old</string>
 </resources>

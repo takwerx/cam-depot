@@ -141,6 +141,10 @@ public final class CamDepotPane implements CameraStore.Listener {
     private final View settings;
     /** The Settings page itself, shown in the list's place while it is open. */
     private final View settingsPage;
+    /** The wall page and its controller. Null until the operator first opens it:
+     *  most sessions never do, and building a grid nobody asked for costs memory. */
+    private final View wallPage;
+    private WallView wall;
     private Fold whereFold, showFold, distanceFold, reachFold, gateFold;
 
     /**
@@ -435,6 +439,7 @@ public final class CamDepotPane implements CameraStore.Listener {
         settings = PluginLayoutInflater.inflate(pluginContext,
                 R.layout.settings_controls, null);
         settingsPage = root.findViewById(R.id.settings_page);
+        wallPage = root.findViewById(R.id.wall_page);
         ((ViewGroup) root.findViewById(R.id.settings_container)).addView(settings);
         toggle = find(R.id.toggle);
         favoritesButton = find(R.id.favorites);
@@ -487,6 +492,12 @@ public final class CamDepotPane implements CameraStore.Listener {
                 showSettings(true);
             }
         });
+        find(R.id.btn_wall).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showWall(true);
+            }
+        });
         root.findViewById(R.id.btn_settings_back).setOnClickListener(
                 new View.OnClickListener() {
                     @Override
@@ -525,14 +536,55 @@ public final class CamDepotPane implements CameraStore.Listener {
 
     /** The settings page in place of the list, or the list back. */
     private void showSettings(boolean open) {
+        if (open)
+            showWall(false);
         settingsPage.setVisibility(open ? View.VISIBLE : View.GONE);
         list.setVisibility(open ? View.GONE : View.VISIBLE);
         if (open)
             updateFoldHeads();
     }
 
-    /** The pane opens on the main screen every time, never on Settings. */
+    /**
+     * The wall page in place of the list, or the list back.
+     *
+     * <p>Built on first open and torn down on close rather than kept warm. The wall
+     * holds a decoded bitmap per tile; leaving nine of them alive behind a page the
+     * operator has left is the kind of thing that gets a plugin blamed for ATAK's
+     * memory. Closing it stops every timer too, so a backgrounded wall makes no
+     * requests at all.
+     */
+    private void showWall(boolean open) {
+        if (open) {
+            settingsPage.setVisibility(View.GONE);
+            if (wall == null) {
+                wall = new WallView(pluginContext, mapView.getContext(), store,
+                        favorites, new WallView.Host() {
+                            @Override
+                            public void onTileTapped(Camera c) {
+                                showWall(false);
+                                showDetail(c);
+                            }
+                        });
+                ((ViewGroup) wallPage).addView(wall.page());
+                wall.page().findViewById(R.id.btn_wall_back).setOnClickListener(
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                showWall(false);
+                            }
+                        });
+            }
+            wall.open();
+        } else if (wall != null) {
+            wall.close();
+        }
+        wallPage.setVisibility(open ? View.VISIBLE : View.GONE);
+        list.setVisibility(open ? View.GONE : View.VISIBLE);
+    }
+
+    /** The pane opens on the main screen every time, never on Settings or the wall. */
     public void showMain() {
+        showWall(false);
         showSettings(false);
     }
 
