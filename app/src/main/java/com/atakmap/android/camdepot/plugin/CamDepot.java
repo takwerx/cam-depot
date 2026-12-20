@@ -41,6 +41,15 @@ public class CamDepot implements IPlugin {
     IHostUIService uiService;
     ToolbarItem toolbarItem;
     Pane pane;
+    /**
+     * Width of the main pane as a share of the screen.
+     *
+     * <p>Half by default so the map stays usable; the wall can ask for the lot.
+     * It lives here because a Pane's metadata is fixed at build time -- there is
+     * no resize on IHostUIService and the edge is not draggable, so changing
+     * width means closing this pane and showing a new one.
+     */
+    double widthRatio = 0.5D;
     /** Second pane holding a single camera's picture, so the map stays live. */
     Pane detailPane;
     /**
@@ -64,6 +73,8 @@ public class CamDepot implements IPlugin {
      * video lands on the map and the toolbar icon reopens the list.
      */
     private boolean keepListClosedOnce;
+    /** True while the pane is only being rebuilt to change its width. */
+    private boolean resizing;
     CamDepotPane content;
 
     public CamDepot(IServiceController serviceController) {
@@ -202,7 +213,11 @@ public class CamDepot implements IPlugin {
             Log.w(TAG, "no MapView yet; ignoring the toolbar tap");
             return;
         }
-        if (pane == null) {
+        // The content and the Pane have separate lives. Changing the pane's
+        // width means building a new Pane, and rebuilding the list with it would
+        // throw away the catalog, the filters and the wall's tiles -- so only
+        // build the content when there isn't one.
+        if (content == null) {
             content = new CamDepotPane(pluginContext, mapView, baseUrl());
             content.setDetailHost(new CamDepotPane.DetailHost() {
                 @Override
@@ -241,7 +256,7 @@ public class CamDepot implements IPlugin {
                                         return;     // the video player has the slot
                                     }
                                     if (pane != null && !uiService.isPaneVisible(pane))
-                                        uiService.showPane(pane, null);
+                                        uiService.showPane(pane, closeWatch(pane));
                                 }
                             });
                     swappingDetail = false;
@@ -257,7 +272,35 @@ public class CamDepot implements IPlugin {
                     if (detailPane != null && uiService.isPaneVisible(detailPane))
                         uiService.closePane(detailPane);
                 }
+
+                @Override
+                public void setWide(boolean wide) {
+                    final double want = wide ? 1.0D : 0.5D;
+                    if (want == widthRatio)
+                        return;
+                    widthRatio = want;
+                    resizing = true;
+                    // A Pane's metadata is read-only once built, so the only way
+                    // to change width is to drop this one and raise another
+                    // around the same view. The view is reused, so the wall keeps
+                    // its tiles, its timers and its scroll position.
+                    final boolean wasVisible = pane != null
+                            && uiService.isPaneVisible(pane);
+                    if (wasVisible)
+                        uiService.closePane(pane);
+                    pane = null;
+                    // ATAK parented our view when it showed the old pane; a view
+                    // can only have one parent, so hand it back before the new
+                    // PaneBuilder claims it.
+                    final android.view.View v = content.getView();
+                    if (v.getParent() instanceof android.view.ViewGroup)
+                        ((android.view.ViewGroup) v.getParent()).removeView(v);
+                    if (wasVisible)
+                        showPane();
+                }
             });
+        }
+        if (pane == null) {
             // Default slot, like every other ATAK pane. Pane.Location.Left was tried
             // to keep the list out of the video player's way; ATAK ignores it and
             // opens on the right regardless, and the left is not where an operator
@@ -271,14 +314,55 @@ public class CamDepot implements IPlugin {
                     // and the panel took 85% of the screen, leaving a sliver of map.
                     // The other plugins never showed it because they were 0.5 / 0.5
                     // all along.
-                    .setMetaValue(Pane.PREFERRED_WIDTH_RATIO, 0.5D)
-                    .setMetaValue(Pane.PREFERRED_HEIGHT_RATIO, 0.5D)
+                    .setMetaValue(Pane.PREFERRED_WIDTH_RATIO, widthRatio)
+                    .setMetaValue(Pane.PREFERRED_HEIGHT_RATIO, widthRatio)
                     .build();
         }
         // On the main screen every time; a reused pane otherwise reopens on
         // Settings if that is where it was left.
-        content.showMain();
+        // A width change tears the Pane down and raises a new one around the same
+        // view. That is plumbing, not a fresh open, so the operator stays on
+        // whatever page they were reading -- resetting to the list here is how the
+        // wall vanished the moment it was made full screen.
+        if (!resizing)
+            content.showMain();
+        resizing = false;
         if (!uiService.isPaneVisible(pane))
-            uiService.showPane(pane, null);
+            uiService.showPane(pane, closeWatch(pane));
+    }
+
+    /**
+     * Stop the wall when its pane goes away.
+     *
+     * <p>The wall's timers belong to its view, and the view outlives the Pane (a
+     * width change builds a new Pane around the same view). So closing the pane
+     * did not stop them: the wall kept fetching a still per tile every 30 s behind
+     * a closed pane until ATAK unloaded the plugin.
+     *
+     * <p>The listener is bound to the Pane it was made for. A width change closes
+     * the old Pane and the callback can arrive after the new one is up, so it
+     * ignores any pane that is no longer the current one.
+     */
+    private IHostUIService.IPaneLifecycleListener closeWatch(final Pane watched) {
+        return new IHostUIService.IPaneLifecycleListener() {
+            @Override
+            public void onPaneVisible(boolean visible) {
+            }
+
+            @Override
+            public void onPaneClose() {
+                if (pane != watched || content == null)
+                    return;
+                content.onPaneClosed();
+                if (widthRatio != 0.5D) {
+                    // Closed while full width: open at half next time.
+                    widthRatio = 0.5D;
+                    pane = null;
+                    final android.view.View v = content.getView();
+                    if (v.getParent() instanceof android.view.ViewGroup)
+                        ((android.view.ViewGroup) v.getParent()).removeView(v);
+                }
+            }
+        };
     }
 }

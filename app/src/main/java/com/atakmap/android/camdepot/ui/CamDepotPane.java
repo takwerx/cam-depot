@@ -141,6 +141,12 @@ public final class CamDepotPane implements CameraStore.Listener {
     private final View settings;
     /** The Settings page itself, shown in the list's place while it is open. */
     private final View settingsPage;
+    /** Kept so the wall can hide it; it describes the list, not the wall. */
+    private View legendView;
+    /** The wall page and its controller. Null until the operator first opens it:
+     *  most sessions never do, and building a grid nobody asked for costs memory. */
+    private final View wallPage;
+    private WallView wall;
     private Fold whereFold, showFold, distanceFold, reachFold, gateFold;
 
     /**
@@ -425,7 +431,9 @@ public final class CamDepotPane implements CameraStore.Listener {
         status = root.findViewById(R.id.status);
         statusColor = status.getCurrentTextColor();
         list = root.findViewById(R.id.cameras);
-        legend(root.findViewById(R.id.legend));
+        final TextView legendText = root.findViewById(R.id.legend);
+        legendView = legendText;
+        legend(legendText);
 
         // The filters ride as a header of the list so the panel has exactly one
         // scroller. See the comment in controls_header.xml.
@@ -435,6 +443,7 @@ public final class CamDepotPane implements CameraStore.Listener {
         settings = PluginLayoutInflater.inflate(pluginContext,
                 R.layout.settings_controls, null);
         settingsPage = root.findViewById(R.id.settings_page);
+        wallPage = root.findViewById(R.id.wall_page);
         ((ViewGroup) root.findViewById(R.id.settings_container)).addView(settings);
         toggle = find(R.id.toggle);
         favoritesButton = find(R.id.favorites);
@@ -487,6 +496,12 @@ public final class CamDepotPane implements CameraStore.Listener {
                 showSettings(true);
             }
         });
+        find(R.id.btn_wall).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showWall(true);
+            }
+        });
         root.findViewById(R.id.btn_settings_back).setOnClickListener(
                 new View.OnClickListener() {
                     @Override
@@ -525,14 +540,73 @@ public final class CamDepotPane implements CameraStore.Listener {
 
     /** The settings page in place of the list, or the list back. */
     private void showSettings(boolean open) {
+        if (open)
+            showWall(false);
         settingsPage.setVisibility(open ? View.VISIBLE : View.GONE);
         list.setVisibility(open ? View.GONE : View.VISIBLE);
         if (open)
             updateFoldHeads();
     }
 
-    /** The pane opens on the main screen every time, never on Settings. */
+    /**
+     * The wall page in place of the list, or the list back.
+     *
+     * <p>Built on first open and torn down on close rather than kept warm. The wall
+     * holds a decoded bitmap per tile; leaving nine of them alive behind a page the
+     * operator has left is the kind of thing that gets a plugin blamed for ATAK's
+     * memory. Closing it stops every timer too, so a backgrounded wall makes no
+     * requests at all.
+     */
+    private void showWall(boolean open) {
+        // The status line and the map key above this page describe the list --
+        // how many cameras matched, what the marker colours mean. On the wall
+        // they are four lines of chrome about something the operator is not
+        // looking at, and on a half-height pane that is a tile's worth of space.
+        status.setVisibility(open ? View.GONE : View.VISIBLE);
+        if (legendView != null)
+            legendView.setVisibility(open ? View.GONE : View.VISIBLE);
+        if (open) {
+            settingsPage.setVisibility(View.GONE);
+            if (wall == null) {
+                wall = new WallView(pluginContext, mapView.getContext(), store,
+                        favorites, new WallView.Host() {
+                            @Override
+                            public void onTileTapped(Camera c) {
+                                showWall(false);
+                                showDetail(c);
+                            }
+
+                            @Override
+                            public void onWideToggled(boolean wide) {
+                                if (detailHost != null)
+                                    detailHost.setWide(wide);
+                            }
+                        });
+                ((ViewGroup) wallPage).addView(wall.page());
+                wall.page().findViewById(R.id.btn_wall_back).setOnClickListener(
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                showWall(false);
+                            }
+                        });
+            }
+            wall.open();
+        } else if (wall != null) {
+            // Leaving the wall gives the map its half back; the list and the
+            // detail never needed the whole screen.
+            final boolean wasWide = wall.isWide();
+            wall.close();
+            if (wasWide && detailHost != null)
+                detailHost.setWide(false);
+        }
+        wallPage.setVisibility(open ? View.VISIBLE : View.GONE);
+        list.setVisibility(open ? View.GONE : View.VISIBLE);
+    }
+
+    /** The pane opens on the main screen every time, never on Settings or the wall. */
     public void showMain() {
+        showWall(false);
         showSettings(false);
     }
 
@@ -564,7 +638,19 @@ public final class CamDepotPane implements CameraStore.Listener {
                 : ScaleBar.describe(limit * scaleBarPixels()) + " or closer");
     }
 
+    /**
+     * The pane was closed, by the toolbar, the back key or ATAK. The wall must
+     * stop: its timers belong to this view, not to the pane, so nothing else
+     * will end them.
+     */
+    public void onPaneClosed() {
+        if (wall != null)
+            wall.close();
+    }
+
     public void dispose() {
+        if (wall != null)
+            wall.close();
         endPick();
         handler.removeCallbacks(refreshTick);
         handler.removeCallbacks(labelTick);
@@ -604,6 +690,15 @@ public final class CamDepotPane implements CameraStore.Listener {
          * touches it.
          */
         void keepListClosedOnce();
+
+        /**
+         * Ask for the whole screen, or give the map its half back.
+         *
+         * <p>For the wall. A Pane's width is fixed when it is built and ATAK's
+         * pane edge does not drag, so "make it bigger" has to be a button, and
+         * the plugin class is the only thing holding the Pane to rebuild.
+         */
+        void setWide(boolean wide);
     }
 
     private DetailHost detailHost;
