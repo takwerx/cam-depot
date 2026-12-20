@@ -256,7 +256,7 @@ public class CamDepot implements IPlugin {
                                         return;     // the video player has the slot
                                     }
                                     if (pane != null && !uiService.isPaneVisible(pane))
-                                        uiService.showPane(pane, null);
+                                        uiService.showPane(pane, closeWatch(pane));
                                 }
                             });
                     swappingDetail = false;
@@ -328,6 +328,41 @@ public class CamDepot implements IPlugin {
             content.showMain();
         resizing = false;
         if (!uiService.isPaneVisible(pane))
-            uiService.showPane(pane, null);
+            uiService.showPane(pane, closeWatch(pane));
+    }
+
+    /**
+     * Stop the wall when its pane goes away.
+     *
+     * <p>The wall's timers belong to its view, and the view outlives the Pane (a
+     * width change builds a new Pane around the same view). So closing the pane
+     * did not stop them: the wall kept fetching a still per tile every 30 s behind
+     * a closed pane until ATAK unloaded the plugin.
+     *
+     * <p>The listener is bound to the Pane it was made for. A width change closes
+     * the old Pane and the callback can arrive after the new one is up, so it
+     * ignores any pane that is no longer the current one.
+     */
+    private IHostUIService.IPaneLifecycleListener closeWatch(final Pane watched) {
+        return new IHostUIService.IPaneLifecycleListener() {
+            @Override
+            public void onPaneVisible(boolean visible) {
+            }
+
+            @Override
+            public void onPaneClose() {
+                if (pane != watched || content == null)
+                    return;
+                content.onPaneClosed();
+                if (widthRatio != 0.5D) {
+                    // Closed while full width: open at half next time.
+                    widthRatio = 0.5D;
+                    pane = null;
+                    final android.view.View v = content.getView();
+                    if (v.getParent() instanceof android.view.ViewGroup)
+                        ((android.view.ViewGroup) v.getParent()).removeView(v);
+                }
+            }
+        };
     }
 }

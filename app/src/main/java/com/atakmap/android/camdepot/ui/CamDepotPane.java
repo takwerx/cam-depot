@@ -593,7 +593,12 @@ public final class CamDepotPane implements CameraStore.Listener {
             }
             wall.open();
         } else if (wall != null) {
+            // Leaving the wall gives the map its half back; the list and the
+            // detail never needed the whole screen.
+            final boolean wasWide = wall.isWide();
             wall.close();
+            if (wasWide && detailHost != null)
+                detailHost.setWide(false);
         }
         wallPage.setVisibility(open ? View.VISIBLE : View.GONE);
         list.setVisibility(open ? View.GONE : View.VISIBLE);
@@ -633,7 +638,19 @@ public final class CamDepotPane implements CameraStore.Listener {
                 : ScaleBar.describe(limit * scaleBarPixels()) + " or closer");
     }
 
+    /**
+     * The pane was closed, by the toolbar, the back key or ATAK. The wall must
+     * stop: its timers belong to this view, not to the pane, so nothing else
+     * will end them.
+     */
+    public void onPaneClosed() {
+        if (wall != null)
+            wall.close();
+    }
+
     public void dispose() {
+        if (wall != null)
+            wall.close();
         endPick();
         handler.removeCallbacks(refreshTick);
         handler.removeCallbacks(labelTick);

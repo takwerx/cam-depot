@@ -32,6 +32,7 @@
     <string name="wall_empty">No favorites yet. Star a camera in the list and it will appear here.</string>
     <string name="wall_subtitle_empty">Nothing on the wall</string>
     <string name="wall_subtitle">%1$d cameras, refreshing every %2$d s</string>
+    <string name="wall_subtitle_capped">Showing %1$d of %2$d cameras, refreshing every %3$d s</string>
     <string name="wall_tile_desc">Camera picture</string>
     <string name="wall_expand">Full</string>
     <string name="wall_collapse">Half</string>

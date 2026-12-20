@@ -166,7 +166,7 @@ public final class WallView {
         // Room for the largest grid plus a couple, so a tile is never evicted
         // while it is still on screen -- that would flash it back to blank on
         // every refresh.
-        this.fetcher = new StillFetcher(MAX_COLUMNS * MAX_COLUMNS + 3);
+        this.fetcher = new StillFetcher(WallLayout.MAX_TILES + 3);
 
         // The column width is only known once the grid has been measured, and it
         // changes when the operator drags the pane edge, so size the pictures from
@@ -199,38 +199,10 @@ public final class WallView {
         });
     }
 
-    /**
-     * Pick the column count that makes the tiles as large as possible while the
-     * whole wall still fits without scrolling.
-     *
-     * <p>Fewer columns means bigger tiles, so walk up from one and stop at the
-     * first count whose rows fit the box. If none fit the wall scrolls, and the
-     * right answer is then the count that keeps tiles above a legible floor.
-     *
-     * <p>This is measured from the grid, not from the device. The previous rule
-     * read {@code smallestScreenWidthDp} once in the constructor, which is a
-     * property of the handset and not of the pane -- so a pane widened to the
-     * full screen still drew two columns and two enormous tiles.
-     */
+    /** Column count for {@code n} tiles in the grid; see {@link WallLayout}. */
     private int chooseColumns(int w, int h, int n) {
-        if (n <= 0 || w <= 0)
-            return 1;
-        final int max = Math.min(n, MAX_COLUMNS);
-        final int floor = (int) (MIN_TILE_W_DP * density);
-        int best = max;
-        for (int c = 1; c <= max; c++) {
-            final int cell = w / c;
-            if (cell < floor) {
-                // Too narrow to read; the previous count was the last usable one.
-                best = Math.max(1, c - 1);
-                break;
-            }
-            best = c;
-            final int rows = (n + c - 1) / c;
-            if (h <= 0 || rows * (cell * TILE_ASPECT_H / TILE_ASPECT_W) <= h)
-                break;
-        }
-        return best;
+        return WallLayout.chooseColumns(w, h, n, MAX_COLUMNS,
+                (int) (MIN_TILE_W_DP * density));
     }
 
     /**
@@ -262,6 +234,11 @@ public final class WallView {
         return open;
     }
 
+    /** True while the operator has asked for the full-width pane. */
+    public boolean isWide() {
+        return wide;
+    }
+
     /** Build tiles from the current favourites and start their timers. */
     public void open() {
         if (open)
@@ -280,6 +257,9 @@ public final class WallView {
      */
     public void close() {
         open = false;
+        // The next open starts at half width, which is what the pane will be.
+        wide = false;
+        wideButton.setText(R.string.wall_expand);
         for (int i = 0; i < tiles.size(); i++)
             tiles.get(i).stop();
         tiles.clear();
@@ -299,7 +279,9 @@ public final class WallView {
         tiles.clear();
         grid.removeAllViews();
 
-        final List<Camera> chosen = resolveFavorites();
+        final List<Camera> all = resolveFavorites();
+        final List<Camera> chosen = all.subList(0,
+                WallLayout.visibleTiles(all.size()));
         if (chosen.isEmpty()) {
             empty.setVisibility(View.VISIBLE);
             grid.setVisibility(View.GONE);
@@ -309,9 +291,14 @@ public final class WallView {
         }
         empty.setVisibility(View.GONE);
         grid.setVisibility(View.VISIBLE);
-        subtitle.setText(pluginContext.getString(
-                R.string.wall_subtitle,
-                chosen.size(), periodMs / 1000));
+        if (all.size() > chosen.size())
+            subtitle.setText(pluginContext.getString(
+                    R.string.wall_subtitle_capped,
+                    chosen.size(), all.size(), periodMs / 1000));
+        else
+            subtitle.setText(pluginContext.getString(
+                    R.string.wall_subtitle,
+                    chosen.size(), periodMs / 1000));
 
         final int n = chosen.size();
 
