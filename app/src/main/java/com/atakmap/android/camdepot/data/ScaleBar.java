@@ -67,23 +67,48 @@ public final class ScaleBar {
         return null;
     }
 
+    /** What {@link #text} says when ATAK is showing no scale bar (globe view). */
+    public static final String HIDDEN = "hidden";
+
     /**
      * What the scale bar currently reads, e.g. {@code "5 mi"}.
      *
-     * @return the bar's own text, or an equivalent computed value if it cannot be read
+     * <p>Zoomed out to the whole globe ATAK hides its bar, but the widget still holds
+     * the text {@code "NaN"} (seen on 5.9.0.4). That is not a reading, so it comes
+     * back as {@link #HIDDEN} rather than being quoted in a panel.
+     *
+     * @return the bar's own text; {@link #HIDDEN} if ATAK shows none; or an equivalent
+     *         computed value if the widget cannot be found
      */
     public static String text(MapView mv) {
         final ScaleWidget w = widget(mv);
         if (w != null) {
             try {
-                final String t = w.getText();
-                if (t != null && !t.trim().isEmpty())
-                    return t.trim();
+                final String t = reading(w.getText());
+                return t != null ? t : HIDDEN;
             } catch (RuntimeException e) {
                 // fall through to arithmetic
             }
         }
         return approximate(mv == null ? 0 : mv.getMapResolution());
+    }
+
+    /**
+     * The bar's text if it is a real reading, else null.
+     *
+     * <p>A reading has a digit and is not {@code NaN}. Empty, blank, null and
+     * {@code "Infinity"} are not readings either.
+     */
+    public static String reading(String raw) {
+        if (raw == null)
+            return null;
+        final String t = raw.trim();
+        if (t.isEmpty() || t.toLowerCase(java.util.Locale.ROOT).contains("nan"))
+            return null;
+        for (int i = 0; i < t.length(); i++)
+            if (Character.isDigit(t.charAt(i)))
+                return t;
+        return null;
     }
 
     /** The distance the bar spans, in meters — what a threshold is compared against. */
