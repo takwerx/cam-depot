@@ -4,7 +4,7 @@
 
 **Download Cam Depot 1.10** (pick the one matching your ATAK-CIV version, sideload, then load it in ATAK's Plugins manager):
 
-- **ATAK-CIV 5.6:** https://github.com/takwerx/cam-depot/releases/download/v1.10/ATAK-Plugin-CamDepot-1.10--5.6.0-civ-release.apk
+- **ATAK-CIV 5.6:** https://github.com/takwerx/cam-depot/releases/download/v1.9/ATAK-Plugin-CamDepot-1.9--5.6.0-civ-release.apk
 - **ATAK-CIV 5.7:** https://github.com/takwerx/cam-depot/releases/download/v1.10/ATAK-Plugin-CamDepot-1.10--5.7.0-civ-release.apk
 - **ATAK-CIV 5.8:** https://github.com/takwerx/cam-depot/releases/download/v1.10/ATAK-Plugin-CamDepot-1.10--5.8.0-civ-release.apk
 - **ATAK-CIV 5.9:** https://github.com/takwerx/cam-depot/releases/download/v1.10/ATAK-Plugin-CamDepot-1.10--5.9.0-civ-release.apk
