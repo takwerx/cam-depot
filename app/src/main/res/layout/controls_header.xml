@@ -36,6 +36,14 @@
 
         <Button
             style="@style/TakwerxButton"
+            android:id="@+id/btn_wall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:text="@string/wall" />
+
+        <Button
+            style="@style/TakwerxButton"
             android:id="@+id/favorites"
             android:layout_width="0dp"
             android:layout_weight="1"

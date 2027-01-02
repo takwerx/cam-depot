@@ -34,6 +34,17 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <!-- The wall page, in place of the list while it is open. Same swap the
+         settings page uses: Cam Depot already owns this drop-down slot, so a page
+         inside it never has to hand the slot to anyone. -->
+    <LinearLayout
+        android:id="@+id/wall_page"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone" />
+
     <!-- The settings page, in place of the list while it is open. Its rows come
          from settings_controls. focusableInTouchMode and beforeDescendants keep
          the scroller from jumping to a button that is rebuilt. -->
