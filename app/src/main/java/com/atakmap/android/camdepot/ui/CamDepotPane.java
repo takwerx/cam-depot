@@ -582,7 +582,10 @@ public final class CamDepotPane implements CameraStore.Listener {
                                     detailHost.setWide(wide);
                             }
                         });
-                ((ViewGroup) wallPage).addView(wall.page());
+                // wall_page is inflated with no parent, which drops its root's size.
+                ((ViewGroup) wallPage).addView(wall.page(),
+                        new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT));
                 wall.page().findViewById(R.id.btn_wall_back).setOnClickListener(
                         new View.OnClickListener() {
                             @Override
