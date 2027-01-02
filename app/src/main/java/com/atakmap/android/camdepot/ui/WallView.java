@@ -267,12 +267,6 @@ public final class WallView {
         fetcher.clear();
     }
 
-    /** Favourites changed while the page is open. */
-    public void refreshMembership() {
-        if (open)
-            rebuild();
-    }
-
     private void rebuild() {
         for (int i = 0; i < tiles.size(); i++)
             tiles.get(i).stop();

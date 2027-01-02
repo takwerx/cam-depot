@@ -572,7 +572,6 @@ public final class CamDepotPane implements CameraStore.Listener {
                         favorites, new WallView.Host() {
                             @Override
                             public void onTileTapped(Camera c) {
-                                showWall(false);
                                 showDetail(c);
                             }
 
@@ -2364,6 +2363,10 @@ public final class CamDepotPane implements CameraStore.Listener {
     private void showDetail(final Camera c) {
         if (c == null)
             return;
+        // A map marker opens a camera too. The wall must not stay behind it: its
+        // tiles would be blank or miss a star change when the detail closes.
+        if (wallPage.getVisibility() == View.VISIBLE)
+            showWall(false);
         // MapView context, not plugin context — see the class comment.
         final Context ui = mapView.getContext();
         final View v = PluginLayoutInflater.inflate(pluginContext,
